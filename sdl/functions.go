@@ -221,18 +221,15 @@ func AppendEvents(events []Event) ([]Event, error) {
 	}
 	initialLength := len(events)
 
-	available := cap(events) - len(events)
-	if available < int(count) {
-		events = slices.Grow(events, int(count)-available)
-	}
-	events = events[len(events) : len(events)+int(count)]
+	events = slices.Grow(events, int(count))
+	events = events[:initialLength+int(count)]
 
 	num := iPeepEvents(unsafe.SliceData(events[initialLength:]), count, GETEVENT, uint32(EVENT_FIRST), uint32(EVENT_LAST))
 	if num < 0 {
 		return nil, internal.LastErr()
 	}
 
-	return events, nil
+	return events[:initialLength+int(num)], nil
 }
 
 // SDL_HasEvent - Check for the existence of a certain event type in the event queue.
