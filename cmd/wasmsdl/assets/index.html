@@ -13,9 +13,9 @@
         align-items: center;
         justify-content: center;
       }
-      /* The canvas receives its CSS size from the Go side at window creation
-         (sdl.CreateWindow / CreateWindowAndRenderer). SDL's web backend uses the
-         canvas CSS layout size as the window size, so it must not collapse to 0. */
+      /* SDL sets the canvas element size at window creation. Leave its CSS size
+         unset so the layout size follows the element size: SDL's web backend
+         reads the window size back from the canvas layout size. */
       #canvas {
         display: block;
       }

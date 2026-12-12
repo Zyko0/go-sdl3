@@ -1,7 +1,6 @@
 # go-sdl3
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/zyko0/go-sdl3.svg)](https://pkg.go.dev/github.com/zyko0/go-sdl3)
-[![Go Report Card](https://goreportcard.com/badge/github.com/Zyko0/go-sdl3)](https://goreportcard.com/report/github.com/Zyko0/go-sdl3)
 
 [SDL3](https://wiki.libsdl.org/SDL3/FrontPage) bindings for Go in pure Go (thanks to [ebitengine/purego](https://github.com/ebitengine/purego)).
 
@@ -46,6 +45,7 @@ defer binsdl.Load().Unload()
 ```go
 sdl.LoadLibrary(sdl.Path()) // "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
 ```
+<ins>Threading:</ins> Importing `sdl` locks the main goroutine to the main OS thread (`runtime.LockOSThread` in `init`), as SDL expects video and event functions to be called from it.
 
 <ins>**Example:**</ins>
 > Note that you do not have to pass your update function to `sdl.RunLoop`, however doing so allows you to target `GOOS=js`/`GOARCH=wasm`, see [wasmsdl](cmd/wasmsdl/).

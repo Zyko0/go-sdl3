@@ -1,30 +1,34 @@
-FROM ubuntu:latest
+FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-c"]
 
+ARG EMSDK_VERSION=7.0.0
 ARG SDL_VERSION=3.4.0
 ARG TTF_VERSION=3.2.2
 ARG MIXER_VERSION=3.2.0
 ARG IMAGE_VERSION=3.2.6
 
 # Install dependencies
-RUN apt update -y && \
-        apt-get install -y wget
-RUN wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-RUN apt update -y && \
-        apt-get install -y software-properties-common git cmake python3-pip
+RUN apt-get update -y && \
+        apt-get install -y --no-install-recommends ca-certificates git cmake make python3 xz-utils && \
+        rm -rf /var/lib/apt/lists/*
 
 # Clone and install emscripten
 RUN git clone https://github.com/emscripten-core/emsdk.git --depth=1 && \
         cd emsdk && \
-        ./emsdk install tot && \
-        ./emsdk activate tot
+        ./emsdk install ${EMSDK_VERSION} && \
+        ./emsdk activate ${EMSDK_VERSION}
 
 # Clone SDL and satellite libraries
 RUN git clone --depth 1 --branch release-${SDL_VERSION} https://github.com/libsdl-org/SDL.git
-RUN git clone --recurse-submodules --branch release-${TTF_VERSION} https://github.com/libsdl-org/SDL_ttf.git
-RUN git clone --recurse-submodules --branch release-${IMAGE_VERSION} https://github.com/libsdl-org/SDL_image.git
-RUN git clone --recurse-submodules https://github.com/libsdl-org/SDL_mixer.git
+RUN git clone --depth 1 --recurse-submodules --shallow-submodules --branch release-${TTF_VERSION} https://github.com/libsdl-org/SDL_ttf.git
+RUN git clone --depth 1 --recurse-submodules --shallow-submodules --branch release-${IMAGE_VERSION} https://github.com/libsdl-org/SDL_image.git
+RUN git clone --depth 1 --recurse-submodules --shallow-submodules --branch release-${MIXER_VERSION} https://github.com/libsdl-org/SDL_mixer.git
+
+# Emscripten's clock_gettime rejects CLOCK_MONOTONIC_RAW: SDL would fall back
+# to gettimeofday and round every timestamp to 1 ms. Use CLOCK_MONOTONIC.
+RUN sed -i 's/defined(CLOCK_MONOTONIC_RAW) && !defined(__ANDROID__)/& \&\& !defined(__EMSCRIPTEN__)/' SDL/src/timer/unix/SDL_systimer.c && \
+        grep -q '!defined(__ANDROID__) && !defined(__EMSCRIPTEN__)' SDL/src/timer/unix/SDL_systimer.c
 
 # Build SDL
 RUN source emsdk/emsdk_env.sh && \
@@ -41,30 +45,36 @@ RUN source emsdk/emsdk_env.sh && \
 # Build SDL_image
 RUN source emsdk/emsdk_env.sh && \
         mkdir build_image && cd build_image && \
-        emcmake cmake -DSDLIMAGE_AVIF=OFF -DSDLIMAGE_WEBP=OFF -DSDLIMAGE_TIF=OFF -DSDLIMAGE_BUILD_SHARED_LIBS=OFF -DSDLIMAGE_TESTS=OFF -DHAVE_POSIX_MEMALIGN=OFF -DDAV1D_ASM=OFF -DAOM_TARGET_CPU=generic -DSDLIMAGE_SAMPLES=OFF -DSDLIMAGE_VENDORED=ON -DSDL_SHARED=OFF -DSDL3_DIR=/build_sdl -DCMAKE_BUILD_TYPE=Release ../SDL_image && \
+        emcmake cmake -DSDLIMAGE_AVIF=OFF -DSDLIMAGE_WEBP=OFF -DSDLIMAGE_TIF=OFF -DSDLIMAGE_BUILD_SHARED_LIBS=OFF -DSDLIMAGE_TESTS=OFF -DHAVE_POSIX_MEMALIGN=OFF -DSDLIMAGE_SAMPLES=OFF -DSDLIMAGE_VENDORED=ON -DSDL3_DIR=/build_sdl -DCMAKE_BUILD_TYPE=Release ../SDL_image && \
         emmake make -j4
 
 # Build SDL_mixer
 RUN source emsdk/emsdk_env.sh && \
         mkdir build_mixer && cd build_mixer && \
-        emcmake cmake -DSDLMIXER_VORBIS_VORBISFILE=OFF -DSDLMIXER_FLAC_LIBFLAC=OFF -DSDLMIXER_MP3_MPG123=OFF -DSDLMIXER_MOD_XMP=OFF -DSDLMIXER_MOD=OFF -DSDLMIXER_WAVPACK=OFF -DSDLMIXER_GME=OFF -DSDLMIXER_OPUS=OFF -DSDLMIXER_SAMPLES=OFF -DSDLMIXER_VENDORED=ON -DSDL_SHARED=OFF -DSDL3_DIR=/build_sdl -DCMAKE_BUILD_TYPE=Release ../SDL_mixer && \
+        emcmake cmake -DSDLMIXER_VORBIS_VORBISFILE=OFF -DSDLMIXER_FLAC_LIBFLAC=OFF -DSDLMIXER_MP3_MPG123=OFF -DSDLMIXER_MOD_XMP=OFF -DSDLMIXER_MOD=OFF -DSDLMIXER_WAVPACK=OFF -DSDLMIXER_GME=OFF -DSDLMIXER_OPUS=OFF -DSDLMIXER_SAMPLES=OFF -DSDLMIXER_VENDORED=ON -DSDL3_DIR=/build_sdl -DCMAKE_BUILD_TYPE=Release ../SDL_mixer && \
         emmake make -j4
 
-# Build final wasm library
-RUN source emsdk/emsdk_env.sh && \
-        emcc --no-entry -s LINKABLE=1 -s EXPORTED_RUNTIME_METHODS="['addFunction', 'allocateUTF8','UTF8ToString', 'stringToUTF8', 'getValue', 'setValue']" -s ALLOW_MEMORY_GROWTH=1 -s ALLOW_TABLE_GROWTH=1 -s EXPORT_ALL -s DEFAULT_LIBRARY_FUNCS_TO_INCLUDE='$addFunction' build_image/libSDL3_image.a build_ttf/libSDL3_ttf.a build_mixer/libSDL3_mixer.a build_sdl/libSDL3.a -o sdl.html
+# Export the public API listed in each library's linker version script,
+# plus the C and emscripten functions the Go side calls directly.
+RUN cat SDL/src/dynapi/SDL_dynapi.sym SDL_ttf/src/SDL_ttf.sym SDL_image/src/SDL_image.sym SDL_mixer/src/SDL_mixer.sym | \
+        grep -oE '^\s+(SDL|TTF|IMG|MIX)_[A-Za-z0-9_]+;' | tr -d ' \t;' | \
+        grep -vx 'SDL_DYNAPI_entry' | sed 's/^/_/' > exports.txt && \
+        printf '%s\n' _malloc _free _emscripten_set_main_loop _emscripten_cancel_main_loop >> exports.txt
 
-# High-resolution timestamps. SDL3's SDL_GetPerformanceCounter probes
-# CLOCK_MONOTONIC_RAW (musl defines it), but Emscripten's C-side WASI shim
-# rejects clock ids > 3, so SDL silently falls back to gettimeofday -- which
-# Emscripten's libc implements with emscripten_date_now (Date.now), quantizing
-# every SDL timestamp (ticks AND input-event timestamps) to 1 ms. Substitute
-# performance.timeOrigin + performance.now(): same epoch, full browser timer
-# resolution (~100 us; ~5 us cross-origin isolated), monotonic within the page.
-# (The committed cmd/wasmsdl/assets/sdl.js carries this patch by hand; keep
-# this step so a rebuild does not silently regress to 1 ms timestamps.)
-RUN sed -i 's|_emscripten_date_now = () => Date.now()|_emscripten_date_now = () => performance.timeOrigin + performance.now()|' sdl.js && \
-        grep -q "performance.timeOrigin" sdl.js
+# Build final wasm library.
+# The Go side reads every runtime method below through Module, see
+# internal/memory_js.go.
+# AUTO_JS_LIBRARIES=0 drops emscripten's legacy SDL 1 JS emulation: its
+# SDL_Init, SDL_GetError, TTF_Init... would otherwise replace the exported
+# SDL3 ones. The -l*.js libraries are the ones SDL3 needs instead.
+COPY post.js /post.js
+RUN source emsdk/emsdk_env.sh && \
+        emcc -O2 --no-entry --post-js /post.js \
+        -sAUTO_JS_LIBRARIES=0 -lwebgl.js -lhtml5_webgl.js -lasync.js \
+        -sALLOW_MEMORY_GROWTH -sALLOW_TABLE_GROWTH \
+        -sEXPORTED_FUNCTIONS=@exports.txt \
+        -sEXPORTED_RUNTIME_METHODS=addFunction,stackAlloc,stackSave,stackRestore,stringToUTF8OnStack,UTF8ToString,getValue,setValue,HEAPU8,FS \
+        build_image/libSDL3_image.a build_ttf/libSDL3_ttf.a build_mixer/libSDL3_mixer.a build_sdl/libSDL3.a -o sdl.js
 
 RUN mkdir _out && \
         mv /build_sdl _out/build_sdl && \

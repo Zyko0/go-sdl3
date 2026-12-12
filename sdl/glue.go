@@ -50,10 +50,52 @@ func (v Version) String() string {
 // (https://wiki.libsdl.org/SDL3/SDL_GamepadBinding)
 // Union type
 type GamepadBinding struct {
-	InputType  int32
-	InputData  [12]byte
+	InputType  GamepadBindingType
+	inputData  [12]byte
 	OutputType GamepadBindingType
-	OutputData [12]byte
+	outputData [12]byte
+}
+
+type GamepadBindingInputAxis struct {
+	Axis    int32
+	AxisMin int32
+	AxisMax int32
+}
+
+type GamepadBindingInputHat struct {
+	Hat     int32
+	HatMask int32
+}
+
+type GamepadBindingOutputAxis struct {
+	Axis    GamepadAxis
+	AxisMin int32
+	AxisMax int32
+}
+
+// InputButton is only meaningful when InputType is GAMEPAD_BINDTYPE_BUTTON.
+func (b *GamepadBinding) InputButton() int32 {
+	return *(*int32)(unsafe.Pointer(&b.inputData))
+}
+
+// InputAxis is only meaningful when InputType is GAMEPAD_BINDTYPE_AXIS.
+func (b *GamepadBinding) InputAxis() GamepadBindingInputAxis {
+	return *(*GamepadBindingInputAxis)(unsafe.Pointer(&b.inputData))
+}
+
+// InputHat is only meaningful when InputType is GAMEPAD_BINDTYPE_HAT.
+func (b *GamepadBinding) InputHat() GamepadBindingInputHat {
+	return *(*GamepadBindingInputHat)(unsafe.Pointer(&b.inputData))
+}
+
+// OutputButton is only meaningful when OutputType is GAMEPAD_BINDTYPE_BUTTON.
+func (b *GamepadBinding) OutputButton() GamepadButton {
+	return *(*GamepadButton)(unsafe.Pointer(&b.outputData))
+}
+
+// OutputAxis is only meaningful when OutputType is GAMEPAD_BINDTYPE_AXIS.
+func (b *GamepadBinding) OutputAxis() GamepadBindingOutputAxis {
+	return *(*GamepadBindingOutputAxis)(unsafe.Pointer(&b.outputData))
 }
 
 // TODO: union type
@@ -118,7 +160,7 @@ type textEditingEvent struct {
 }
 
 func (e *Event) TextEditingEvent() *TextEditingEvent {
-	impl := (*textEditingEvent)(unsafe.Pointer(e))
+	impl := internal.CStructAt[textEditingEvent](unsafe.Pointer(e))
 	if impl == nil {
 		return nil
 	}
@@ -163,7 +205,7 @@ type TextEditingCandidatesEvent struct {
 }
 
 func (e *Event) TextEditingCandidatesEvent() *TextEditingCandidatesEvent {
-	impl := (*textEditingCandidatesEvent)(unsafe.Pointer(e))
+	impl := internal.CStructAt[textEditingCandidatesEvent](unsafe.Pointer(e))
 	if impl == nil {
 		return nil
 	}
@@ -172,7 +214,7 @@ func (e *Event) TextEditingCandidatesEvent() *TextEditingCandidatesEvent {
 		Reserved:          impl.Reserved,
 		Timestamp:         impl.Timestamp,
 		WindowID:          impl.WindowID,
-		Candidates:        internal.ClonePtrSlice[string](uintptr(unsafe.Pointer(impl.Candidates)), int(impl.NumCandidates)),
+		Candidates:        internal.ClonePtrStringSlice(uintptr(unsafe.Pointer(impl.Candidates)), int(impl.NumCandidates)),
 		SelectedCandidate: impl.SelectedCandidate,
 		NumCandidates:     impl.NumCandidates,
 		Horizontal:        impl.Horizontal,
@@ -190,7 +232,7 @@ type textInputEvent struct {
 }
 
 func (e *Event) TextInputEvent() *TextInputEvent {
-	impl := (*textInputEvent)(unsafe.Pointer(e))
+	impl := internal.CStructAt[textInputEvent](unsafe.Pointer(e))
 	if impl == nil {
 		return nil
 	}
@@ -401,7 +443,7 @@ type dropEvent struct {
 }
 
 func (e *Event) DropEvent() *DropEvent {
-	impl := (*dropEvent)(unsafe.Pointer(e))
+	impl := internal.CStructAt[dropEvent](unsafe.Pointer(e))
 	if impl == nil {
 		return nil
 	}
@@ -438,7 +480,7 @@ type clipboardEvent struct {
 }
 
 func (e *Event) ClipboardEvent() *ClipboardEvent {
-	impl := (*clipboardEvent)(unsafe.Pointer(e))
+	impl := internal.CStructAt[clipboardEvent](unsafe.Pointer(e))
 	if impl == nil {
 		return nil
 	}
@@ -448,7 +490,7 @@ func (e *Event) ClipboardEvent() *ClipboardEvent {
 		Timestamp:    impl.Timestamp,
 		Owner:        impl.Owner,
 		NumMimeTypes: impl.NumMimeTypes,
-		MimeTypes:    internal.ClonePtrSlice[string](uintptr(unsafe.Pointer(impl.MimeTypes)), int(impl.NumMimeTypes)),
+		MimeTypes:    internal.ClonePtrStringSlice(uintptr(unsafe.Pointer(impl.MimeTypes)), int(impl.NumMimeTypes)),
 	}
 }
 
@@ -486,7 +528,24 @@ type HapticEffect struct {
 
 // SDL_HitTest - Callback used for hit-testing.
 // (https://wiki.libsdl.org/SDL3/SDL_HitTest)
-type HitTest uintptr // TODO: supposed to be a callback but can't find the signature
+type HitTest uintptr
+
+// SDL_HitTestResult - Possible return values from the [SDL_HitTest](SDL_HitTest) callback.
+// (https://wiki.libsdl.org/SDL3/SDL_HitTestResult)
+type HitTestResult uint32
+
+const (
+	HITTEST_NORMAL             HitTestResult = 0 // Region is normal. No special properties.
+	HITTEST_DRAGGABLE          HitTestResult = 1 // Region can drag entire window.
+	HITTEST_RESIZE_TOPLEFT     HitTestResult = 2 // Region is the resizable top-left corner border.
+	HITTEST_RESIZE_TOP         HitTestResult = 3 // Region is the resizable top border.
+	HITTEST_RESIZE_TOPRIGHT    HitTestResult = 4 // Region is the resizable top-right corner border.
+	HITTEST_RESIZE_RIGHT       HitTestResult = 5 // Region is the resizable right border.
+	HITTEST_RESIZE_BOTTOMRIGHT HitTestResult = 6 // Region is the resizable bottom-right corner border.
+	HITTEST_RESIZE_BOTTOM      HitTestResult = 7 // Region is the resizable bottom border.
+	HITTEST_RESIZE_BOTTOMLEFT  HitTestResult = 8 // Region is the resizable bottom-left corner border.
+	HITTEST_RESIZE_LEFT        HitTestResult = 9 // Region is the resizable left border.
+)
 
 type va_list uintptr // TODO: not done yet
 
@@ -541,7 +600,7 @@ func (md *MessageBoxData) as() *messageBoxData {
 		Title:       internal.StringToNullablePtr(md.Title),
 		Message:     internal.StringToNullablePtr(md.Message),
 		Numbuttons:  int32(len(buttons)),
-		Buttons:     unsafe.SliceData(buttons),
+		Buttons:     internal.SliceData(buttons),
 		ColorScheme: md.ColorScheme,
 	}
 }
@@ -576,7 +635,7 @@ func (info *GPUShaderCreateInfo) as() *gpuShaderCreateInfo {
 	}
 	return &gpuShaderCreateInfo{
 		CodeSize:           uintptr(len(info.Code)),
-		Code:               unsafe.SliceData(info.Code),
+		Code:               internal.SliceData(info.Code),
 		Entrypoint:         internal.StringToNullablePtr(info.Entrypoint),
 		Format:             info.Format,
 		Stage:              info.Stage,
@@ -625,7 +684,7 @@ func (info *GPUComputePipelineCreateInfo) as() *gpuComputePipelineCreateInfo {
 	}
 	return &gpuComputePipelineCreateInfo{
 		CodeSize:                    uintptr(len(info.Code)),
-		Code:                        unsafe.SliceData(info.Code),
+		Code:                        internal.SliceData(info.Code),
 		Entrypoint:                  internal.StringToNullablePtr(info.Entrypoint),
 		Format:                      info.Format,
 		NumSamplers:                 info.NumSamplers,
@@ -671,7 +730,7 @@ type gpuGraphicsPipelineTargetInfo struct {
 
 func (info *GPUGraphicsPipelineTargetInfo) as() gpuGraphicsPipelineTargetInfo {
 	return gpuGraphicsPipelineTargetInfo{
-		ColorTargetDescriptions: unsafe.SliceData(info.ColorTargetDescriptions),
+		ColorTargetDescriptions: internal.SliceData(info.ColorTargetDescriptions),
 		NumColorTargets:         uint32(len(info.ColorTargetDescriptions)),
 		DepthStencilFormat:      info.DepthStencilFormat,
 		HasDepthStencilTarget:   info.HasDepthStencilTarget,
@@ -705,9 +764,9 @@ type gpuVertexInputState struct {
 
 func (state *GPUVertexInputState) as() gpuVertexInputState {
 	return gpuVertexInputState{
-		VertexBufferDescriptions: unsafe.SliceData(state.VertexBufferDescriptions),
+		VertexBufferDescriptions: internal.SliceData(state.VertexBufferDescriptions),
 		NumVertexBuffers:         uint32(len(state.VertexBufferDescriptions)),
-		VertexAttributes:         unsafe.SliceData(state.VertexAttributes),
+		VertexAttributes:         internal.SliceData(state.VertexAttributes),
 		NumVertexAttributes:      uint32(len(state.VertexAttributes)),
 	}
 }
@@ -827,10 +886,10 @@ func (desc *VirtualJoystickDesc) as() *virtualJoystickDesc {
 	var sensors *VirtualJoystickSensorDesc
 	var nilPointer internal.Pointer
 	if len(desc.Touchpads) > 0 {
-		touchpads = unsafe.SliceData(desc.Touchpads)
+		touchpads = internal.SliceData(desc.Touchpads)
 	}
 	if len(desc.Sensors) > 0 {
-		sensors = unsafe.SliceData(desc.Sensors)
+		sensors = internal.SliceData(desc.Sensors)
 	}
 	return &virtualJoystickDesc{
 		Version:           desc.Version,
@@ -891,13 +950,13 @@ func (info *GPURenderStateCreateInfo) as() *gpuRenderStateCreateInfo {
 	var storageTextures **GPUTexture
 	var storageBuffers **GPUBuffer
 	if len(info.SamplerBindings) > 0 {
-		samplerBindings = unsafe.SliceData(info.SamplerBindings)
+		samplerBindings = internal.SliceData(info.SamplerBindings)
 	}
 	if len(info.StorageTextures) > 0 {
-		storageTextures = unsafe.SliceData(info.StorageTextures)
+		storageTextures = internal.SliceData(info.StorageTextures)
 	}
 	if len(info.StorageBuffers) > 0 {
-		storageBuffers = unsafe.SliceData(info.StorageBuffers)
+		storageBuffers = internal.SliceData(info.StorageBuffers)
 	}
 	return &gpuRenderStateCreateInfo{
 		FragmentShader:     info.FragmentShader,

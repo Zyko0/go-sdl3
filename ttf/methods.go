@@ -305,7 +305,7 @@ func (text *Text) SubStringsForRange(offset int32, length int32) ([]*SubString, 
 	}
 	defer internal.Free(uintptr(unsafe.Pointer(ptr)))
 
-	return internal.ClonePtrSlice[*SubString](uintptr(unsafe.Pointer(ptr)), int(count)), nil
+	return internal.ClonePtrSliceValues[SubString](uintptr(unsafe.Pointer(ptr)), int(count)), nil
 }
 
 // TTF_GetTextSubStringForPoint - Get the portion of a text string that is closest to a point.
@@ -752,7 +752,7 @@ func (font *Font) StringSizeWrapped(text string, wrapWidth int32) (int32, int32,
 		return 0, 0, internal.LastErr()
 	}
 
-	return 0, 0, nil
+	return w, h, nil
 }
 
 // TTF_MeasureString - Calculate how much of a UTF-8 string will fit in a given width.

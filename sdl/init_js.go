@@ -41,30 +41,21 @@ func CloseLibrary() error {
 	return nil
 }
 
-// RunLoop drives updateFunc at requestAnimationFrame pace, executing it on
-// the goroutine that called RunLoop (normally the main goroutine).
-//
-// It deliberately does NOT use emscripten_set_main_loop: that invokes the
-// callback through js.FuncOf, i.e. on a fresh event-handler goroutine, and
-// when updateFunc blocks there (experiment-style code sleeps in input-wait
-// loops across many frames) the Go scheduler never pauses back to the
-// browser event loop — the tab's main thread wedges inside findRunnable.
-// Blocking on the main goroutine pauses cleanly, so the RAF callback only
-// signals a channel and all user code runs here.
+// RunLoop calls updateFunc once per browser animation frame, on the calling
+// goroutine. A js.FuncOf callback must not block, as it holds the browser
+// event loop: the frame callback only wakes this goroutine, so updateFunc may
+// block (net/http, channels, time.Sleep).
 func RunLoop(updateFunc func() error) error {
 	frame := make(chan struct{}, 1)
-	cb := js.FuncOf(func(this js.Value, args []js.Value) any {
-		select {
-		case frame <- struct{}{}:
-		default:
-		}
+	onFrame := js.FuncOf(func(this js.Value, args []js.Value) any {
+		frame <- struct{}{}
 		return nil
 	})
-	defer cb.Release()
-	raf := js.Global().Get("requestAnimationFrame")
+	defer onFrame.Release()
 
+	requestAnimationFrame := js.Global().Get("requestAnimationFrame")
 	for {
-		raf.Invoke(cb)
+		requestAnimationFrame.Invoke(onFrame)
 		<-frame
 		if err := updateFunc(); err != nil {
 			if errors.Is(err, EndLoop) {

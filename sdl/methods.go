@@ -12,6 +12,7 @@ package sdl
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"unsafe"
 
 	"github.com/Zyko0/go-sdl3/internal"
@@ -69,7 +70,7 @@ func (touchID TouchID) Fingers() ([]*Finger, error) {
 	}
 	defer internal.Free(ptr)
 
-	return internal.ClonePtrSlice[*Finger](ptr, int(count)), nil
+	return internal.ClonePtrSliceValues[Finger](ptr, int(count)), nil
 }
 
 // Storage
@@ -202,7 +203,7 @@ func (storage *Storage) GlobDirectory(path string, pattern string, flags GlobFla
 	}
 	defer internal.Free(ptr)
 
-	return internal.ClonePtrSlice[string](ptr, int(count)), nil
+	return internal.ClonePtrStringSlice(ptr, int(count)), nil
 }
 
 // AudioDeviceID
@@ -1992,6 +1993,12 @@ func (device *GPUDevice) Driver() string {
 	return iGetGPUDeviceDriver(device)
 }
 
+// SDL_GetGPUDeviceProperties - Get the properties associated with a GPU device.
+// (https://wiki.libsdl.org/SDL3/SDL_GetGPUDeviceProperties)
+func (device *GPUDevice) Properties() PropertiesID {
+	return iGetGPUDeviceProperties(device)
+}
+
 // SDL_GetGPUShaderFormats - Returns the supported shader formats for this GPU context.
 // (https://wiki.libsdl.org/SDL3/SDL_GetGPUShaderFormats)
 func (device *GPUDevice) ShaderFormats() GPUShaderFormat {
@@ -2659,7 +2666,7 @@ func (gamepad *Gamepad) Bindings() ([]*GamepadBinding, error) {
 	}
 	defer internal.Free(ptr)
 
-	return internal.ClonePtrSlice[*GamepadBinding](ptr, int(count)), nil
+	return internal.ClonePtrSliceValues[GamepadBinding](ptr, int(count)), nil
 }
 
 // SDL_GamepadHasAxis - Query whether a gamepad has a given axis.
@@ -3660,7 +3667,7 @@ func (instance_id CameraID) CameraSupportedFormats() ([]*CameraSpec, error) {
 	if ptr == 0 {
 		return nil, internal.LastErr()
 	}
-	specs := internal.ClonePtrSlice[*CameraSpec](ptr, int(count))
+	specs := internal.ClonePtrSliceValues[CameraSpec](ptr, int(count))
 	internal.Free(ptr)
 
 	return specs, nil
@@ -3772,7 +3779,7 @@ func (displayID DisplayID) FullscreenDisplayModes() ([]*DisplayMode, error) {
 	}
 	defer internal.Free(ptr)
 
-	return internal.ClonePtrSlice[*DisplayMode](ptr, int(count)), nil
+	return internal.ClonePtrSliceValues[DisplayMode](ptr, int(count)), nil
 }
 
 // SDL_GetClosestFullscreenDisplayMode - Get the closest match to the requested display mode.
@@ -5014,7 +5021,10 @@ func (context *IOStream) Write(data []byte) (uint64, error) {
 // SDL_IOprintf - Print to an SDL_IOStream data stream.
 // (https://wiki.libsdl.org/SDL3/SDL_IOprintf)
 func (context *IOStream) Printf(format string, values ...any) (uint64, error) {
-	count := iIOprintf(context, fmt.Sprintf(format, values...))
+	// The text is formatted in Go: escape it, or SDL reads each '%' in it
+	// as a directive.
+	text := strings.ReplaceAll(fmt.Sprintf(format, values...), "%", "%%")
+	count := iIOprintf(context, text)
 	if count == 0 {
 		return 0, internal.LastErr()
 	}
@@ -5800,9 +5810,12 @@ func (props PropertiesID) SetPointerPropertyWithCleanup(name string, value *byte
 
 // SDL_SetPointerProperty - Set a pointer property in a group of properties.
 // (https://wiki.libsdl.org/SDL3/SDL_SetPointerProperty)
-func (props PropertiesID) SetPointerProperty(name string, value *byte) bool {
-	panic("not implemented")
-	//return iSetPointerProperty(props, name, value)
+func (props PropertiesID) SetPointerProperty(name string, value Pointer) error {
+	if !iSetPointerProperty(props, name, uintptr(value)) {
+		return internal.LastErr()
+	}
+
+	return nil
 }
 
 // SDL_SetStringProperty - Set a string property in a group of properties.
@@ -5859,9 +5872,8 @@ func (props PropertiesID) PropertyType(name string) PropertyType {
 
 // SDL_GetPointerProperty - Get a pointer property from a group of properties.
 // (https://wiki.libsdl.org/SDL3/SDL_GetPointerProperty)
-func (props PropertiesID) PointerProperty(name string, default_value *byte) *byte {
-	panic("not implemented")
-	//return iGetPointerProperty(props, name, default_value)
+func (props PropertiesID) PointerProperty(name string) Pointer {
+	return Pointer(iGetPointerProperty(props, name, 0))
 }
 
 // SDL_GetStringProperty - Get a string property from a group of properties.

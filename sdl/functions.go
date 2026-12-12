@@ -221,18 +221,15 @@ func AppendEvents(events []Event) ([]Event, error) {
 	}
 	initialLength := len(events)
 
-	available := cap(events) - len(events)
-	if available < int(count) {
-		events = slices.Grow(events, int(count)-available)
-	}
-	events = events[len(events) : len(events)+int(count)]
+	events = slices.Grow(events, int(count))
+	events = events[:initialLength+int(count)]
 
 	num := iPeepEvents(unsafe.SliceData(events[initialLength:]), count, GETEVENT, uint32(EVENT_FIRST), uint32(EVENT_LAST))
 	if num < 0 {
 		return nil, internal.LastErr()
 	}
 
-	return events, nil
+	return events[:initialLength+int(num)], nil
 }
 
 // SDL_HasEvent - Check for the existence of a certain event type in the event queue.
@@ -314,7 +311,7 @@ func GetEventFilter() EventFilter {
 // (https://wiki.libsdl.org/SDL3/SDL_AddEventWatch)
 func AddEventWatch(filter EventFilter) error {
 	if !iAddEventWatch(filter, 0) {
-		internal.LastErr()
+		return internal.LastErr()
 	}
 
 	return nil
@@ -985,9 +982,33 @@ func CreateAudioStream(srcSpec *AudioSpec, dstSpec *AudioSpec) (*AudioStream, er
 	return stream, nil
 }
 
-// LoadWAV_IO and LoadWAV are platform-split: the js/wasm build must copy the
-// SDL-allocated audio buffer out of the Emscripten heap rather than read Go
-// memory. See loadwav_notjs.go and loadwav_js.go.
+// SDL_LoadWAV_IO - Load the audio data of a WAVE file into memory.
+// (https://wiki.libsdl.org/SDL3/SDL_LoadWAV_IO)
+func LoadWAV_IO(src *IOStream, closeIO bool, spec *AudioSpec) ([]byte, error) {
+	var count uint32
+	var ptr *byte
+
+	if !iLoadWAV_IO(src, closeIO, spec, &ptr, &count) {
+		return nil, internal.LastErr()
+	}
+	defer internal.Free(uintptr(unsafe.Pointer(ptr)))
+
+	return internal.ClonePtrSlice[byte](uintptr(unsafe.Pointer(ptr)), int(count)), nil
+}
+
+// SDL_LoadWAV - Loads a WAV from a file path.
+// (https://wiki.libsdl.org/SDL3/SDL_LoadWAV)
+func LoadWAV(path string, spec *AudioSpec) ([]byte, error) {
+	var count uint32
+	var ptr *byte
+
+	if !iLoadWAV(path, spec, &ptr, &count) {
+		return nil, internal.LastErr()
+	}
+	defer internal.Free(uintptr(unsafe.Pointer(ptr)))
+
+	return internal.ClonePtrSlice[byte](uintptr(unsafe.Pointer(ptr)), int(count)), nil
+}
 
 // SDL_MixAudio - Mix audio data in a specified format.
 // (https://wiki.libsdl.org/SDL3/SDL_MixAudio)
@@ -1308,10 +1329,15 @@ func GetKeyboardFocus() *Window {
 	return iGetKeyboardFocus()
 }
 
-// GetKeyboardState is platform-split (keyboardstate_notjs.go /
-// keyboardstate_js.go): SDL returns a pointer to its internal state array,
-// which native code can view directly but the js path must copy out of the
-// Emscripten heap.
+// SDL_GetKeyboardState - Get a snapshot of the current state of the keyboard.
+// (https://wiki.libsdl.org/SDL3/SDL_GetKeyboardState)
+func GetKeyboardState() []bool {
+	var count int32
+
+	ptr := iGetKeyboardState(&count)
+
+	return internal.PtrToSlice[bool](uintptr(unsafe.Pointer(ptr)), int(count))
+}
 
 // SDL_ResetKeyboard - Clear the state of the keyboard.
 // (https://wiki.libsdl.org/SDL3/SDL_ResetKeyboard)
@@ -1587,7 +1613,7 @@ func GetGamepadMappings() ([]string, error) {
 	}
 	defer internal.Free(ptr)
 
-	return internal.ClonePtrSlice[string](ptr, int(count)), nil
+	return internal.ClonePtrStringSlice(ptr, int(count)), nil
 }
 
 // SDL_HasGamepad - Return whether a gamepad is currently connected.
@@ -1884,7 +1910,7 @@ func Vulkan_GetInstanceExtensions() ([]string, error) {
 		return nil, internal.LastErr()
 	}
 	// Dont free pointer, its owned by sdl
-	return internal.BytePtrPtrToStrSlice(ptr, count, true), nil
+	return internal.ClonePtrStringSlice(uintptr(unsafe.Pointer(ptr)), int(count)), nil
 }
 
 // SDL_Vulkan_CreateSurface - Create a Vulkan rendering surface for a window.
