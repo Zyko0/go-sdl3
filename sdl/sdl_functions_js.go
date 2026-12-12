@@ -9765,8 +9765,8 @@ func initialize() {
 		if !ok {
 			panic("nil renderer")
 		}
-		_scaleX := int32(scaleX)
-		_scaleY := int32(scaleY)
+		_scaleX := scaleX
+		_scaleY := scaleY
 		ret := js.Global().Get("Module").Call(
 			"_SDL_SetRenderScale",
 			_renderer,
@@ -10382,9 +10382,9 @@ func initialize() {
 		defer internal.StackRestore()
 
 		_renderer, _ := internal.GetJSPointer(renderer)
-		// TODO: can we pass float instead of int32s?
-		_x := int32(x)
-		_y := int32(y)
+		// float32 arguments go through unconverted: int32() truncates them.
+		_x := x
+		_y := y
 		_str := internal.StringOnJSStack(str)
 		ret := js.Global().Get("Module").Call(
 			"_SDL_RenderDebugText",
