@@ -4332,6 +4332,8 @@ func initialize() {
 	iCreateWindow = func(title string, w int32, h int32, flags WindowFlags) *Window {
 		internal.StackSave()
 		defer internal.StackRestore()
+		// Give the canvas its CSS size first, see sizeCanvas.
+		sizeCanvas(w, h)
 		_title := internal.StringOnJSStack(title)
 		_w := w
 		_h := h
@@ -4343,6 +4345,7 @@ func initialize() {
 			_h,
 			_flags,
 		)
+		fixWindowSize(ret) // See fixWindowSize.
 		return internal.NewObject[Window](ret)
 	}
 
@@ -4483,6 +4486,9 @@ func initialize() {
 	}
 
 	iSetWindowSize = func(window *Window, w int32, h int32) bool {
+		// SDL leaves the CSS size of a page-sized canvas alone, so keep it in
+		// step, see sizeCanvas.
+		sizeCanvas(w, h)
 		_window, _ := internal.GetJSPointer(window)
 		_w := w
 		_h := h
@@ -9025,6 +9031,8 @@ func initialize() {
 	iCreateWindowAndRenderer = func(title string, width int32, height int32, window_flags WindowFlags, window **Window, renderer **Renderer) bool {
 		internal.StackSave()
 		defer internal.StackRestore()
+		// Give the canvas its CSS size first, see sizeCanvas.
+		sizeCanvas(width, height)
 
 		_title := internal.StringOnJSStack(title)
 		_width := int32(width)
@@ -9044,6 +9052,9 @@ func initialize() {
 		)
 		windowPtr := internal.GetValue(_window, "*")
 		rendererPtr := internal.GetValue(_renderer, "*")
+		if ret.Truthy() {
+			fixWindowSize(windowPtr) // See fixWindowSize.
+		}
 		*window = internal.NewObject[Window](windowPtr)
 		*renderer = internal.NewObject[Renderer](rendererPtr)
 
@@ -9060,6 +9071,7 @@ func initialize() {
 			_window,
 			_name,
 		)
+		fixRendererWindowSize(ret) // See fixWindowSize.
 		return internal.NewObject[Renderer](ret)
 	}
 
@@ -9069,6 +9081,7 @@ func initialize() {
 			"_SDL_CreateRendererWithProperties",
 			_props,
 		)
+		fixRendererWindowSize(ret) // See fixWindowSize.
 		return internal.NewObject[Renderer](ret)
 	}
 
