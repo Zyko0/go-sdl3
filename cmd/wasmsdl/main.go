@@ -244,6 +244,9 @@ Commands:
 		}
 		fmt.Printf("Created archive '%s'\n", out)
 	case "serve":
+		var isolate bool
+
+		cmdFlags.BoolVar(&isolate, "isolate", true, "send COOP/COEP headers so the page is cross-origin isolated (finer browser timers)")
 		err := cmdFlags.Parse(os.Args[2:])
 		if err != nil {
 			os.Exit(1)
@@ -260,6 +263,15 @@ Commands:
 
 		mux := http.NewServeMux()
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if isolate {
+				// Cross-origin isolation lets browsers expose their full timer
+				// resolution (performance.now at ~5 us instead of ~100 us in
+				// Chrome), which SDL timestamps inherit. It also blocks
+				// cross-origin resources that don't opt in (CORP/CORS), hence
+				// the flag.
+				w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+				w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+			}
 			name := path.Base(r.URL.Path)
 
 			switch name {
