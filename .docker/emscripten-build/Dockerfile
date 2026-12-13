@@ -30,6 +30,17 @@ RUN git clone --depth 1 --recurse-submodules --shallow-submodules --branch relea
 RUN sed -i 's/defined(CLOCK_MONOTONIC_RAW) && !defined(__ANDROID__)/& \&\& !defined(__EMSCRIPTEN__)/' SDL/src/timer/unix/SDL_systimer.c && \
         grep -q '!defined(__ANDROID__) && !defined(__EMSCRIPTEN__)' SDL/src/timer/unix/SDL_systimer.c
 
+# SDL floors the canvas CSS size it reads back: at fractional device pixel
+# ratios a 1x1 canvas measures 0.998, giving a 0x0 window. Round it instead.
+# See https://github.com/libsdl-org/SDL/issues/15502 and
+# https://github.com/libsdl-org/SDL/pull/14690.
+RUN sed -i -e 's/SDL_floor(css_w) != 1 || SDL_floor(css_h) != 1/SDL_lround(css_w) != 1 || SDL_lround(css_h) != 1/' \
+        -e 's/window->w = (int) css_w;/window->w = (int) SDL_lround(css_w);/' \
+        -e 's/window->h = (int) css_h;/window->h = (int) SDL_lround(css_h);/' SDL/src/video/emscripten/SDL_emscriptenvideo.c && \
+        grep -q 'SDL_lround(css_w) != 1' SDL/src/video/emscripten/SDL_emscriptenvideo.c && \
+        grep -q 'window->w = (int) SDL_lround(css_w);' SDL/src/video/emscripten/SDL_emscriptenvideo.c && \
+        grep -q 'window->h = (int) SDL_lround(css_h);' SDL/src/video/emscripten/SDL_emscriptenvideo.c
+
 # Build SDL
 RUN source emsdk/emsdk_env.sh && \
         mkdir build_sdl && cd build_sdl && \
